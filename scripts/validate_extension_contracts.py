@@ -60,12 +60,21 @@ EXPECTED_PLUGIN_IDENTITIES = {
     },
     "edr": {
         "identity": {
-            "descriptor_id": "official-edr-waf-correlation-1.0.0",
+            "descriptor_id": "official-edr-waf-correlation-1.1.0",
             "plugin_id": "edr-waf-correlation",
             "namespace": "official/edr",
             "class": "event-correlator",
             "deployment": "local-sidecar",
             "provider": "cheesewaf",
+            "version": "1.1.0",
+            "correlation_rules": [
+                "auth-burst",
+                "challenge-bypass",
+                "exploit-challenge-loop",
+                "multi-family-attack-burst",
+                "multi-route-probe",
+                "rate-limit-origin",
+            ],
         },
         "required_input_schema": "cheesewaf/waf-security-event/v1",
         "required_data_class": "waf-security-event",
@@ -193,8 +202,8 @@ def load_message_contracts(policy: dict[str, Any] | None = None) -> tuple[dict[s
         _assert(
             binding == {
                 "schema": f"cheesewaf/{name.replace('_', '-')}/v1" if name != "waf_security_event" else "cheesewaf/waf-security-event/v1",
-                "file": str(MESSAGE_SCHEMA_FILES[name].relative_to(ROOT)),
-                "fixture": str(MESSAGE_FIXTURE_FILES[name].relative_to(ROOT)),
+                "file": MESSAGE_SCHEMA_FILES[name].relative_to(ROOT).as_posix(),
+                "fixture": MESSAGE_FIXTURE_FILES[name].relative_to(ROOT).as_posix(),
             },
             f"message policy binding changed: {name}",
         )
@@ -206,8 +215,8 @@ def load_message_contracts(policy: dict[str, Any] | None = None) -> tuple[dict[s
 def load_duckdb_row_contract(policy: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     expected = {
         "row_schema": "cheesewaf/audit-event-row/v1",
-        "row_schema_file": str(DUCKDB_ROW_SCHEMA_PATH.relative_to(ROOT)),
-        "row_fixture": str(DUCKDB_ROW_FIXTURE_PATH.relative_to(ROOT)),
+        "row_schema_file": DUCKDB_ROW_SCHEMA_PATH.relative_to(ROOT).as_posix(),
+        "row_fixture": DUCKDB_ROW_FIXTURE_PATH.relative_to(ROOT).as_posix(),
     }
     duckdb_policy = policy.get("duckdb")
     _assert(isinstance(duckdb_policy, dict), "DuckDB policy is missing")
@@ -360,7 +369,7 @@ def validate_descriptor(descriptor: dict[str, Any], schema: dict[str, Any], poli
     elif deployment == "local-sidecar":
         identity = policy["edr"]["identity"]
         _assert(extension_class == "event-correlator", f"{label}: local-sidecar is reserved for event correlators")
-        for field in ("descriptor_id", "plugin_id", "namespace", "class", "deployment"):
+        for field in ("descriptor_id", "plugin_id", "version", "namespace", "class", "deployment"):
             _assert(instance[field] == identity[field], f"{label}: EDR {field} identity changed")
         _assert(instance["runtime"] == "sidecar", f"{label}: EDR must use the sidecar runtime")
         _assert(set(instance["deployment_config"]) == {"provider"}, f"{label}: event correlator config has unexpected fields")
@@ -369,6 +378,7 @@ def validate_descriptor(descriptor: dict[str, Any], schema: dict[str, Any], poli
         _assert(lease == {"required": False, "max_ttl_seconds": 0, "max_requests": 0, "max_bytes": 0}, f"{label}: event correlator must not request a lease")
         _assert(instance["input"]["schema"] == policy["edr"]["required_input_schema"], f"{label}: EDR input schema changed")
         _assert(instance["input"]["data_class"] == policy["edr"]["required_data_class"], f"{label}: EDR data class changed")
+        _assert(instance["input"]["redaction_profile"] == "metadata-only", f"{label}: EDR input must be metadata-only")
         _assert(instance["input"]["host_telemetry"] is policy["edr"]["host_telemetry"], f"{label}: host telemetry must remain disabled")
         _assert(instance["output"]["schemas"] == [policy["jev"]["required_output_schema"]], f"{label}: EDR output must be a risk hint only")
     elif deployment == "host-provided":
@@ -433,8 +443,8 @@ def validate_messages(
             bindings[name]
             == {
                 "schema": f"cheesewaf/{name.replace('_', '-')}/v1" if name != "waf_security_event" else "cheesewaf/waf-security-event/v1",
-                "file": str(MESSAGE_SCHEMA_FILES[name].relative_to(ROOT)),
-                "fixture": str(MESSAGE_FIXTURE_FILES[name].relative_to(ROOT)),
+                "file": MESSAGE_SCHEMA_FILES[name].relative_to(ROOT).as_posix(),
+                "fixture": MESSAGE_FIXTURE_FILES[name].relative_to(ROOT).as_posix(),
             },
             f"message policy binding changed: {name}",
         )

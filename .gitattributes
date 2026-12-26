@@ -1,0 +1,6 @@
+# Check out reviewed signatures, digests and their inputs byte-for-byte, even
+# when core.autocrlf is set. Do not normalize bytes before verification.
+/examples/crp-v1/artifact/payload.txt -text
+/examples/crp-v1/manifest.json -text
+/examples/crp-v1/signatures/manifest.json -text
+/examples/extensions/duckdb-analysis/security-summary.sql -text
