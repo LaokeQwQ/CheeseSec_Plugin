@@ -41,10 +41,22 @@ schema、租户/站点范围、策略代次和 TTL 校验，再由控制面使�
 
 ## EDR
 
-第一版 EDR 只关联 WAF、认证、挑战、限速和 Origin 事件。它不读取主机进程、文件、
-任意网络包或原始请求。EDR 的输出用于观察和风险提示；留观区的
-`observe → contain → isolate → release/escalate` 状态转换由 CheeseWAF 核心完成，
-EDR 不能直接写 ACL 或发起封禁。
+实验性关联器的[描述文件](../examples/extensions/edr-waf-correlation/descriptor.json)
+对应 `edr-waf-correlation` 的 `1.1.0` 版本。它只接收脱敏的 WAF、认证、挑战、
+限速和源站事件，不读取主机进程、文件、网络包或原始请求。它输出风险提示草稿，
+由宿主校验和签章。`review` 和 `contain` 都是建议，不会触发封禁、隔离或 ACL 变更。
+
+[扩展策略](../policy/extension-contracts.json) 中的 `edr.identity.correlation_rules`
+按 CheeseWAF 侧车 `--describe` 的顺序列出六条规则。除 `auth-burst`、`challenge-bypass`、
+`multi-route-probe` 和 `rate-limit-origin` 外，1.1.0 新增两条规则，均按同一租户、
+站点和主体的五分钟窗口关联：
+
+- `multi-family-attack-burst`：WAF 命中同时涉及 `injection` 和 `protocol` 两类。
+- `exploit-challenge-loop`：至少三次 WAF 命中和两次挑战失败。
+
+规则名只用于策略核对，不是 `metadata.rule_family` 的取值。消息仍使用原来的
+`waf-security-event/v1` 和 `risk-hint/v1`；此处不分发插件二进制或改变 CRP v1。
+
 WAF 事件必须经 CheeseWAF 核心认证的内部事件通道传输，并在传输元数据中绑定来源
 实例、租户和站点。`waf-security-event/v1` 携带 `tenant_ref`、`source_instance_ref`、
 `stream_ref` 和正整数 `sequence`；宿主必须把它们与 mTLS 对端身份及授权站点范围逐项比对，

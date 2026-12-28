@@ -59,12 +59,21 @@
   },
   "edr": {
     "identity": {
-      "descriptor_id": "official-edr-waf-correlation-1.0.0",
+      "descriptor_id": "official-edr-waf-correlation-1.1.0",
       "plugin_id": "edr-waf-correlation",
       "namespace": "official/edr",
       "class": "event-correlator",
       "deployment": "local-sidecar",
-      "provider": "cheesewaf"
+      "provider": "cheesewaf",
+      "version": "1.1.0",
+      "correlation_rules": [
+        "auth-burst",
+        "challenge-bypass",
+        "exploit-challenge-loop",
+        "multi-family-attack-burst",
+        "multi-route-probe",
+        "rate-limit-origin"
+      ]
     },
     "required_input_schema": "cheesewaf/waf-security-event/v1",
     "required_data_class": "waf-security-event",

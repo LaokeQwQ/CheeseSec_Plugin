@@ -23,7 +23,7 @@ class ExtensionContractTests(unittest.TestCase):
             ids,
             [
                 "official-duckdb-analysis-1.0.0",
-                "official-edr-waf-correlation-1.0.0",
+                "official-edr-waf-correlation-1.1.0",
                 "official-jev-lite-local-1.0.0",
                 "official-jev-typesafe-online-1.0.0",
             ],
@@ -133,6 +133,46 @@ class ExtensionContractTests(unittest.TestCase):
         mutated["output"]["schemas"].append("cheesewaf/candidate-snapshot/v1")
         with self.assertRaises(ValueError):
             module.validate_descriptor(mutated, schema, policy)
+
+    def test_edr_version_and_rule_inventory_are_bound(self) -> None:
+        module = contract_module()
+        schema, policy, descriptors = module.load_contracts()
+        edr = next(item for item in descriptors if item["plugin_id"] == "edr-waf-correlation")
+        identity = policy["edr"]["identity"]
+        self.assertEqual(edr["version"], "1.1.0")
+        self.assertEqual(edr["descriptor_id"], f"official-{edr['plugin_id']}-{edr['version']}")
+        # The sidecar lists these in lexical order via --describe. The list is
+        # policy metadata, not an event field or a CRP v1 manifest extension.
+        rules = identity["correlation_rules"]
+        self.assertEqual(rules, sorted(set(rules)))
+        self.assertEqual(len(rules), 6)
+        self.assertIn("multi-family-attack-burst", rules)
+        self.assertIn("exploit-challenge-loop", rules)
+
+        with self.assertRaisesRegex(ValueError, "EDR version identity changed"):
+            module.validate_descriptor({**edr, "version": "1.0.0"}, schema, policy)
+        for changed in (rules[:-1], rules + [rules[0]], list(reversed(rules))):
+            with self.subTest(changed=changed):
+                altered = copy.deepcopy(policy)
+                altered["edr"]["identity"]["correlation_rules"] = changed
+                with self.assertRaisesRegex(ValueError, "edr canonical policy changed"):
+                    module.validate_descriptor(edr, schema, altered)
+
+    def test_edr_is_metadata_only_and_advisory(self) -> None:
+        module = contract_module()
+        schema, policy, descriptors = module.load_contracts()
+        edr = next(item for item in descriptors if item["plugin_id"] == "edr-waf-correlation")
+        for section, field, value in (
+            ("input", "redaction_profile", "parquet-minimized"),
+            ("input", "host_telemetry", True),
+            ("output", "direct_actions", ["block"]),
+            ("publication", "installable", True),
+        ):
+            with self.subTest(field=field):
+                mutated = copy.deepcopy(edr)
+                mutated[section][field] = value
+                with self.assertRaises(ValueError):
+                    module.validate_descriptor(mutated, schema, policy)
 
     def test_edr_event_binds_authenticated_peer_scope_and_sequence(self) -> None:
         module = contract_module()
@@ -345,6 +385,20 @@ class ExtensionContractTests(unittest.TestCase):
                         fixtures["audit_parquet"],
                         mutated_record,
                     )
+
+    def test_duckdb_template_digest_binds_line_endings(self) -> None:
+        module = contract_module()
+        _, policy, _ = module.load_contracts()
+        _, fixtures = module.load_message_contracts(policy)
+        name = module.EXPECTED_DUCKDB_TEMPLATE["query_template_file"]
+        template = (module.ROOT / name).read_bytes()
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / name
+            target.parent.mkdir(parents=True)
+            target.write_bytes(template.replace(b"\n", b"\r\n"))
+            with patch.object(module, "ROOT", Path(directory)):
+                with self.assertRaisesRegex(ValueError, "digest does not match the reviewed artifact"):
+                    module.validate_duckdb_provenance(policy, fixtures["audit_parquet"], fixtures["analysis_record"])
 
     def test_duckdb_row_schema_rejects_sensitive_columns_and_scope_escape(self) -> None:
         module = contract_module()
