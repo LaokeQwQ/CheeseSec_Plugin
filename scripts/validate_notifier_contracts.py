@@ -105,8 +105,8 @@ def validate_policy(policy: dict[str, Any], schema: dict[str, Any]) -> None:
     _assert(limits["max_endpoint_templates"] == properties["endpoint_templates"]["maxItems"], "template count limit is not bound")
     _assert(limits["max_template_bytes"] == templates["properties"]["url_template"]["maxLength"], "template size limit is not bound")
     _assert(limits["max_capabilities"] == properties["capabilities"]["maxItems"], "capability limit is not bound")
-    _assert(policy["provider_pack_schema"] == str(SCHEMA_PATH.relative_to(ROOT)), "notifier schema path changed")
-    _assert(policy["provider_pack_example"] == str(EXAMPLE_PATH.relative_to(ROOT)), "notifier example path changed")
+    _assert(policy["provider_pack_schema"] == SCHEMA_PATH.relative_to(ROOT).as_posix(), "notifier schema path changed")
+    _assert(policy["provider_pack_example"] == EXAMPLE_PATH.relative_to(ROOT).as_posix(), "notifier example path changed")
 
 
 def validate_provider(provider: dict[str, Any], schema: dict[str, Any], policy: dict[str, Any]) -> None:
@@ -153,7 +153,7 @@ def validate_provider(provider: dict[str, Any], schema: dict[str, Any], policy: 
 
 def provider_pack_paths() -> list[Path]:
     paths = sorted(PROVIDER_PACK_DIR.glob("*.json"))
-    _assert(bool(paths), f"no notifier provider packs found in {PROVIDER_PACK_DIR.relative_to(ROOT)}")
+    _assert(bool(paths), f"no notifier provider packs found in {PROVIDER_PACK_DIR.relative_to(ROOT).as_posix()}")
     return paths
 
 
@@ -162,7 +162,7 @@ def load_and_validate_provider(path: Path, schema: dict[str, Any], policy: dict[
         provider = strict_load(path)
         validate_provider(provider, schema, policy)
     except (ValueError, json.JSONDecodeError) as exc:
-        raise ValueError(f"{path.relative_to(ROOT)}: {exc}") from exc
+        raise ValueError(f"{path.relative_to(ROOT).as_posix()}: {exc}") from exc
     return provider
 
 
