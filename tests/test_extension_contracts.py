@@ -174,6 +174,20 @@ class ExtensionContractTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     module.validate_descriptor(mutated, schema, policy)
 
+    def test_edr_event_evidence_ref_limits(self) -> None:
+        module = contract_module()
+        schemas, fixtures = module.load_message_contracts()
+        schema = schemas["waf_security_event"]
+        event = fixtures["waf_security_event"]
+        refs = [f"evidence:record-{i}" for i in range(65)]
+        for count in (1, 64):
+            with self.subTest(count=count):
+                module.schema_validate({**event, "evidence_refs": refs[:count]}, schema, "valid evidence")
+        for invalid in ([], refs, [refs[0], refs[0]]):
+            with self.subTest(count=len(invalid)):
+                with self.assertRaisesRegex(ValueError, "evidence_refs"):
+                    module.schema_validate({**event, "evidence_refs": invalid}, schema, "invalid evidence")
+
     def test_edr_event_binds_authenticated_peer_scope_and_sequence(self) -> None:
         module = contract_module()
         _, policy, descriptors = module.load_contracts()
