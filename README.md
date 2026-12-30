@@ -120,10 +120,11 @@ operations; this repository never stores private keys or generated .crp files.
   和证据引用的 `risk_hint`。
 - Jev Lite 是明确的 `local-lite` 变体，默认拒绝外部出站。它不能替代完整版的在线
   Typesafe 调用，也不能直接改变 WAF 决策。
-- 实验性 EDR 关联器 `edr-waf-correlation` 的规划版本为 `1.1.0`。它只关联脱敏的
-  WAF、认证、挑战、限速和源站事件，不读取主机进程、文件或原始请求。新增的
-  `multi-family-attack-burst` 和 `exploit-challenge-loop` 只提供风险提示，
-  不自动封禁或隔离。此处仅提供描述文件，不提供可安装的 CRP 包。
+- 实验性 EDR 关联器 `edr-waf-correlation` 1.1.0 只关联脱敏的 WAF、认证、挑战、
+  限速和源站事件，不读取主机进程、文件或原始请求，也不自动封禁或隔离。
+  本仓库只提供描述文件，不提供可安装的 CRP 包。CheeseWAF v0.4.7 的 Linux
+  发行包已包含该程序，默认不安装、不启动。可在解压目录运行
+  `./experimental/cheesewaf-edr-sidecar --describe` 查看协议和六条规则。
 - DuckDB 是宿主提供的一次性只读分析作业，只读取 CheeseWAF 导出的脱敏 Parquet，
   只输出 `analysis-record/v1`，不进入请求热路径、不写 PG/native-raft/Redis、不提供监听
   服务，CRP 不携带 DuckDB 二进制或动态库。

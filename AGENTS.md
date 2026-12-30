@@ -6,8 +6,8 @@
   `ota.cheesesec.com`, and immutable public resources through
   `res.cheesesec.com`.
 - Never commit private keys, customer data, runtime state, generated site
-  output, or Agent/editor tooling such as `@agent-eyes`, `code-inspector`, or
-  `codex-acp`.
+  output, or tooling for coding assistants and editors, including their
+  integrations and code inspection tools.
 - Ansible may bootstrap infrastructure and a distribution agent only. CRP
   installation, upgrade, and rollback use CWEDP.
 - Every publication record must retain its manifest, signature set, source root,

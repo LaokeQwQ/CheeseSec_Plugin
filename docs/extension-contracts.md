@@ -46,10 +46,21 @@ schema、租户/站点范围、策略代次和 TTL 校验，再由控制面使�
 限速和源站事件，不读取主机进程、文件、网络包或原始请求。它输出风险提示草稿，
 由宿主校验和签章。`review` 和 `contain` 都是建议，不会触发封禁、隔离或 ACL 变更。
 
+CheeseWAF v0.4.7 的 Linux 发行包包含 `experimental/cheesewaf-edr-sidecar`，
+安装脚本不会自动安装或启动它。解压后运行
+`./experimental/cheesewaf-edr-sidecar --describe` 即可核对协议、版本和规则。
+实际运行时，宿主通过 fd 3 向侧车发送事件，通过 fd 4 接收风险提示草稿。
+普通代理不会自动向侧车转发流量，商店中的描述文件也不会启动侧车。
+
+完整的 `waf-security-event/v1` 事件须在 `evidence_refs` 中提供 1 至 64 个不重复的
+证据引用。EDR 提示草稿最多保留触发事件中的 8 个引用。
+关联器按租户、站点和主体哈希分组。宿主通过配置传入 `policy_epoch`，不在事件中添加
+该字段。策略代次更新后，旧代次的事件和提示抑制状态不再沿用。同组同代次的
+`event_id` 在保留窗口内只计一次，聚合事件的 `count` 不会折算成多次独立命中。
+
 [扩展策略](../policy/extension-contracts.json) 中的 `edr.identity.correlation_rules`
 按 CheeseWAF 侧车 `--describe` 的顺序列出六条规则。除 `auth-burst`、`challenge-bypass`、
-`multi-route-probe` 和 `rate-limit-origin` 外，1.1.0 新增两条规则，均按同一租户、
-站点和主体的五分钟窗口关联：
+`multi-route-probe` 和 `rate-limit-origin` 外，1.1.0 新增两条规则，均使用五分钟窗口：
 
 - `multi-family-attack-burst`：WAF 命中同时涉及 `injection` 和 `protocol` 两类。
 - `exploit-challenge-loop`：至少三次 WAF 命中和两次挑战失败。
