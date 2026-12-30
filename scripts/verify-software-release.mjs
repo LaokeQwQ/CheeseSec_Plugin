@@ -6,6 +6,7 @@ import { constants, createReadStream } from 'node:fs';
 import { link, lstat, mkdir, mkdtemp, open, realpath, rename, rmdir, unlink } from 'node:fs/promises';
 import path from 'node:path';
 
+const COSIGN_VERSION = 'v3.1.7';
 const HELP = `Usage: node verify-software-release.mjs --tag TAG --workdir DIR --cosign PATH [--repo OWNER/REPO]
 
 Download and verify every asset of a published, non-prerelease GitHub release.
@@ -13,12 +14,11 @@ Download and verify every asset of a published, non-prerelease GitHub release.
 Use simple portable tags and asset basenames containing letters, digits, dot,
 underscore or hyphen. Assets go into DIR/assets. Existing matching files are reused;
 an existing file with a different GitHub digest or size fails verification.
-Requires gh, curl and an operator-authenticated cosign v3.1.3 binary. Authenticate
+Requires gh, curl and an operator-authenticated cosign ${COSIGN_VERSION} binary. Authenticate
 the cosign binary against official release digests before supplying --cosign.
 Outputs github-release.json, verification.json and signature-verification/*.log.
 This tool only downloads and verifies; a separate publish script performs publishing.
 `;
-const COSIGN_VERSION = 'v3.1.3';
 const ISSUER = 'https://token.actions.githubusercontent.com';
 const RELEASE_FIELDS = 'tagName,publishedAt,isDraft,isPrerelease,url,assets';
 const portableName = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
@@ -225,14 +225,17 @@ async function verifyChecksums(assets, assetsDirectory) {
 
 async function verifySignatures(assets, binary, identity, logsDirectory, env, cwd) {
   const known = new Map(assets.map(asset => [asset.name, asset]));
-  const results = await mapThree(assets.filter(asset => asset.name.endsWith('.bundle')), async bundle => {
+  // Cosign processes share the local TUF cache. Overlapping root.json
+  // replacements can fail on Windows even for valid signatures.
+  const results = [];
+  for (const bundle of assets.filter(asset => asset.name.endsWith('.bundle'))) {
     const blob = known.get(bundle.name.slice(0, -7));
     const args = ['verify-blob', '--bundle', bundle.path, '--certificate-identity', identity, '--certificate-oidc-issuer', ISSUER, blob.path];
     const result = await run(binary, args, env, cwd, 240_000);
     const log = path.join(logsDirectory, `${blob.name}.log`);
     await atomicText(log, JSON.stringify({ program: binary, args }) + '\n' + result.stdout + result.stderr + `\nexitCode=${result.exitCode}\nsignal=${result.signal}\n`);
-    return { name: blob.name, blob: blob.path, bundle: bundle.path, blobSha256: blob.sha256, bundleSha256: bundle.sha256, ...result, log };
-  });
+    results.push({ name: blob.name, blob: blob.path, bundle: bundle.path, blobSha256: blob.sha256, bundleSha256: bundle.sha256, ...result, log });
+  }
   const signatures = { binary, identity, issuer: ISSUER, results };
   await jsonFile(path.join(logsDirectory, 'results.json'), signatures);
   if (results.some(result => result.exitCode !== 0 || result.signal)) throw new Error('Signature verification failed; inspect signature-verification logs');
