@@ -27,7 +27,7 @@ for target in "$@"; do
     printf 'refusing to replace existing artifact: %s\n' "$artifact" >&2
     exit 2
   fi
-  CGO_ENABLED=0 GOOS="$target_os" GOARCH="$target_arch" GOTOOLCHAIN=go1.26.9 \
+  CGO_ENABLED=0 GOOS="$target_os" GOARCH="$target_arch" GOTOOLCHAIN=go1.26.12 \
     go build -trimpath -buildvcs=false -ldflags='-s -w -buildid=' -o "$build_output/$artifact" .
   printf '%s\n' "$build_output/$artifact"
 done
