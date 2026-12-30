@@ -12,6 +12,8 @@ before(async () => {
     bundle: true,
     format: "esm",
     platform: "browser",
+    // Keep the PNG binary loader compatible with Node versions without Uint8Array.fromBase64.
+    target: "es2022",
     loader: { ".html": "text", ".css": "text", ".js": "text", ".mjs": "text", ".png": "binary", ".svg": "text" },
     write: false,
     tsconfigRaw: {},
