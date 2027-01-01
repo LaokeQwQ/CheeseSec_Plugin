@@ -16,8 +16,8 @@
         "required": ["key_id", "algorithm", "public_key", "trust_level", "source_root", "status", "valid_from", "valid_until"],
         "properties": {
           "key_id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$" },
-          "algorithm": { "const": "ed25519" },
-          "public_key": { "type": "string", "minLength": 43, "maxLength": 44, "pattern": "^[A-Za-z0-9+/]+={0,2}$" },
+          "algorithm": { "const": "ml-dsa-65" },
+          "public_key": { "type": "string", "minLength": 2604, "maxLength": 2604, "pattern": "^[A-Za-z0-9+/]{2602}[AEIMQUYcgkosw048]=$" },
           "trust_level": { "enum": ["official", "enterprise", "community", "personal", "test", "development"] },
           "source_root": { "type": "string", "pattern": "^(?!.*[.][.])[A-Za-z0-9:/._@+-]+$" },
           "status": { "enum": ["active", "suspended", "revoked"] },

@@ -266,6 +266,7 @@ def validate_host_attestation(policy: dict[str, Any], message_name: str, message
     _assert(message_name in contract["messages"], f"host attestation is not allowed for {message_name}")
     integrity = message.get("integrity")
     _assert(isinstance(integrity, dict), f"{message_name} integrity is missing")
+    _assert(integrity.get("algorithm") == "ml-dsa-65", f"{message_name} requires an ML-DSA-65 attestation")
     for field in ("issuer", "purpose", "domain"):
         _assert(integrity.get(field) == contract[field], f"{message_name} host attestation {field} is not bound")
     unsigned = dict(message)
