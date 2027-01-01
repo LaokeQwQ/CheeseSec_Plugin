@@ -30,7 +30,7 @@
     }
   },
   "manifest_sha256": "75ad97aecb15e3dd842bf32dd7a71c8f9e6bbe55fb7200b37c8efbe6643e4216",
-  "signature_set_sha256": "f884219eab619141a69302abfc3b759660fd1ffc3c61ad32ecdaedd4f10142ee",
+  "signature_set_sha256": "c0e5e1d7ddeb3640d3b693f05434a9bd27d26e8060f15ada17f3aede9e1b9620",
   "descriptor_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
   "provenance_sha256": "5555555555555555555555555555555555555555555555555555555555555555",
   "review": {
@@ -42,10 +42,10 @@
   "signature_evidence": {
     "status": "verified",
     "required_signatures": 2,
-    "valid_key_ids": ["official-demo-1", "official-demo-2"],
+    "valid_key_ids": ["official-demo-pq-1", "official-demo-pq-2"],
     "verification_report_sha256": "7777777777777777777777777777777777777777777777777777777777777777",
     "manifest_sha256": "75ad97aecb15e3dd842bf32dd7a71c8f9e6bbe55fb7200b37c8efbe6643e4216",
-    "signature_set_sha256": "f884219eab619141a69302abfc3b759660fd1ffc3c61ad32ecdaedd4f10142ee",
+    "signature_set_sha256": "c0e5e1d7ddeb3640d3b693f05434a9bd27d26e8060f15ada17f3aede9e1b9620",
     "source_root": "vendor-root-v1",
     "trust_level": "official",
     "release_sequence": 1,

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Offline Ed25519 verification for CheeseWAF CRP v1 signature envelopes.
+"""Offline ML-DSA-65 verification for CheeseWAF CRP v1 signature envelopes.
 
-The verifier intentionally uses only the Python standard library and the
-platform OpenSSL CLI. It performs no network access and mirrors CheeseWAF's
+The pinned cryptography wheel supplies FIPS 204 signatures. Verification
+performs no network access and mirrors CheeseWAF's
 domain-separated signature envelope while checking source registry, trust
 level, validity window, release sequence, and revocation snapshot.
 """
@@ -14,11 +14,15 @@ import calendar
 import hashlib
 import json
 import re
-import subprocess
-import tempfile
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PublicKey
+
+ALGORITHM = "ml-dsa-65"
+PUBLIC_KEY_BYTES = 1952
+SIGNATURE_BYTES = 3309
 
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 RFC3339_NANO = re.compile(
@@ -202,7 +206,11 @@ def _signature_signing_bytes(manifest: dict[str, Any], signature: dict[str, Any]
         "algorithm": signature["algorithm"],
         "signed_at": signed_at,
     }
-    return CRP_SIGNATURE_DOMAIN + json.dumps(envelope, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    # Match encoding/json's default HTML and line-separator escaping.
+    wire = json.dumps(envelope, ensure_ascii=False, separators=(",", ":"))
+    for char in "&<>\u2028\u2029":
+        wire = wire.replace(char, f"\\u{ord(char):04x}")
+    return CRP_SIGNATURE_DOMAIN + wire.encode("utf-8")
 
 
 def _level_for_namespace(namespace: str) -> str:
@@ -212,42 +220,24 @@ def _level_for_namespace(namespace: str) -> str:
     return level
 
 
-def _verify_ed25519(public_key: bytes, message: bytes, signature: bytes) -> None:
-    if len(public_key) != 32:
-        raise ValueError("trust root public key must be 32 bytes")
-    if len(signature) != 64:
-        raise ValueError("signature must decode to exactly 64-byte Ed25519 value")
-    # SubjectPublicKeyInfo DER prefix for id-Ed25519 (RFC 8410).
-    der = bytes.fromhex("302a300506032b6570032100") + public_key
-    with tempfile.TemporaryDirectory(prefix="cheesesec-verify-") as raw:
-        directory = Path(raw)
-        key_path = directory / "public.der"
-        message_path = directory / "manifest.json"
-        signature_path = directory / "signature.bin"
-        key_path.write_bytes(der)
-        message_path.write_bytes(message)
-        signature_path.write_bytes(signature)
-        result = subprocess.run(
-            [
-                "openssl",
-                "pkeyutl",
-                "-verify",
-                "-rawin",
-                "-pubin",
-                "-inkey",
-                str(key_path),
-                "-in",
-                str(message_path),
-                "-sigfile",
-                str(signature_path),
-            ],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-    if result.returncode != 0:
-        detail = (result.stderr or result.stdout).strip()
-        raise ValueError(f"Ed25519 signature verification failed{': ' + detail if detail else ''}")
+def _decode_exact(value: Any, size: int, label: str) -> bytes:
+    if not isinstance(value, str) or len(value) != 4 * ((size + 2) // 3):
+        raise ValueError(f"{label}: expected a {size}-byte ML-DSA-65 value")
+    try:
+        raw = base64.b64decode(value, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError(f"{label}: invalid base64") from exc
+    if len(raw) != size or base64.b64encode(raw).decode("ascii") != value:
+        raise ValueError(f"{label}: noncanonical ML-DSA-65 base64")
+    return raw
+
+
+def _verify_ml_dsa_65(public_key: bytes, message: bytes, signature: bytes) -> None:
+    # Pure ML-DSA, empty context: domain separation is in the signed envelope.
+    try:
+        MLDSA65PublicKey.from_public_bytes(public_key).verify(signature, message)
+    except (InvalidSignature, ValueError) as exc:
+        raise ValueError("ML-DSA-65 signature verification failed") from exc
 
 
 def verify_signature_set(
@@ -292,10 +282,19 @@ def verify_signature_set(
     if release_id in revoked_releases:
         raise ValueError(f"release is revoked: {release_id}")
     roots_by_id: dict[str, dict[str, Any]] = {}
+    public_keys: dict[str, bytes] = {}
+    distinct_keys: set[bytes] = set()
     for root in root_entries:
         key_id = root.get("key_id")
         if not isinstance(key_id, str) or key_id in roots_by_id:
             raise ValueError("trust roots must have unique key_id values")
+        if root.get("algorithm") != ALGORITHM:
+            raise ValueError(f"unsupported trust root algorithm for {key_id}")
+        public_key = _decode_exact(root.get("public_key"), PUBLIC_KEY_BYTES, f"trust root {key_id}")
+        if public_key in distinct_keys:
+            raise ValueError("duplicate ML-DSA-65 public key in trust roots")
+        distinct_keys.add(public_key)
+        public_keys[key_id] = public_key
         roots_by_id[key_id] = root
     seen_ids: set[str] = set()
     valid_ids: list[str] = []
@@ -316,7 +315,7 @@ def verify_signature_set(
         root = roots_by_id.get(key_id)
         if root is None:
             raise ValueError(f"signature key is not in the supplied trust roots: {key_id}")
-        if signature.get("algorithm") != "ed25519" or root.get("algorithm") != "ed25519":
+        if signature.get("algorithm") != ALGORITHM:
             raise ValueError(f"unsupported signature algorithm for {key_id}")
         if root.get("status", "active") != "active":
             raise ValueError(f"trust root is not active: {key_id}")
@@ -332,15 +331,18 @@ def verify_signature_set(
             raise ValueError(f"signature {key_id} is outside key validity")
         if signed_at_ns > current_ns:
             raise ValueError(f"signature {key_id} is from the future")
-        try:
-            public_key = base64.b64decode(root.get("public_key"), validate=True)
-            signature_value = base64.b64decode(signature.get("value"), validate=True)
-        except (binascii.Error, TypeError) as exc:
-            raise ValueError(f"signature {key_id} is not valid base64") from exc
-        _verify_ed25519(public_key, _signature_signing_bytes(manifest, signature), signature_value)
+        signature_value = _decode_exact(signature.get("value"), SIGNATURE_BYTES, f"signature {key_id}")
+        _verify_ml_dsa_65(public_keys[key_id], _signature_signing_bytes(manifest, signature), signature_value)
         valid_ids.append(key_id)
-    normal_threshold, _normal_total, high_threshold, _high_total = THRESHOLDS[trust_level]
+    normal_threshold, normal_total, high_threshold, high_total = THRESHOLDS[trust_level]
     required = high_threshold if manifest.get("high_risk", False) else normal_threshold
+    total = high_total if manifest.get("high_risk", False) else normal_total
+    registered = sum(
+        root.get("source_root") == source_root and root.get("trust_level") == trust_level
+        for root in root_entries
+    )
+    if registered < total:
+        raise ValueError(f"signature threshold needs {total} distinct registered keys")
     if len(valid_ids) < required:
         raise ValueError(f"signature threshold not met: {len(valid_ids)} valid, {required} required")
     return {

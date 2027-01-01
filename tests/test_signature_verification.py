@@ -54,7 +54,7 @@ class SignatureVerificationTests(unittest.TestCase):
             b'"artifact":{"name":"payload.txt","size":16,"digests":{"md5":"289440fb0fd416e276e3e56ca8d3381b",'
             b'"sha1":"a3ff74bc19323703a1c46830fafebbf24b39d62c",'
             b'"sha256":"f9a4a659b12d21729d3ad297151fbf77c3e0519ea6fddc68a139c8945c01925d"}}},'
-            b'"key_id":"official-demo-1","algorithm":"ed25519","signed_at":"2026-01-15T00:00:00Z"}'
+            b'"key_id":"official-demo-pq-1","algorithm":"ml-dsa-65","signed_at":"2026-01-15T00:00:00Z"}'
         )
         self.assertEqual(_signature_signing_bytes(value, signature), expected)
 
@@ -65,10 +65,10 @@ class SignatureVerificationTests(unittest.TestCase):
     def test_signer_identity_and_timestamp_are_cryptographically_bound(self) -> None:
         manifest, signatures_bytes, roots, sources, revocations = self._inputs()
         original = json.loads(signatures_bytes)
-        for field, value in (("key_id", "official-demo-3"), ("signed_at", "2026-01-16T00:00:00Z")):
+        for field, value in (("key_id", "official-demo-pq-3"), ("signed_at", "2026-01-16T00:00:00Z")):
             mutated = copy.deepcopy(original)
             mutated[0][field] = value
-            with self.assertRaisesRegex(ValueError, "Ed25519 signature verification failed"):
+            with self.assertRaisesRegex(ValueError, "ML-DSA-65 signature verification failed"):
                 verify_signature_set(
                     manifest,
                     json.dumps(mutated).encode(),
@@ -149,19 +149,19 @@ class SignatureVerificationTests(unittest.TestCase):
                 now=datetime(2026, 2, 1, tzinfo=timezone.utc),
             )
 
-    def test_signature_value_must_be_ed25519_length(self) -> None:
+    def test_signature_value_must_be_ml_dsa_65_length(self) -> None:
         manifest, _signatures, roots, sources, revocations = self._inputs()
         signatures = json.dumps(
             [
                 {
-                    "key_id": "official-demo-1",
-                    "algorithm": "ed25519",
+                    "key_id": "official-demo-pq-1",
+                    "algorithm": "ml-dsa-65",
                     "value": base64.b64encode(b"short").decode(),
                     "signed_at": "2026-01-15T00:00:00Z",
                 }
             ]
         ).encode()
-        with self.assertRaisesRegex(ValueError, "64-byte"):
+        with self.assertRaisesRegex(ValueError, "3309-byte"):
             verify_signature_set(manifest, signatures, roots, sources, revocations)
 
     def test_crp_v1_signature_rejects_publication_provenance_fields(self) -> None:
@@ -177,6 +177,27 @@ class SignatureVerificationTests(unittest.TestCase):
                 revocations,
                 now=datetime(2026, 2, 1, tzinfo=timezone.utc),
             )
+
+    def test_only_canonical_ml_dsa_65_counts_towards_quorum(self) -> None:
+        manifest, signatures, roots, sources, revocations = self._inputs()
+        when = datetime(2026, 2, 1, tzinfo=timezone.utc)
+        for field, value in (("algorithm", "ed25519"), ("algorithm", "ml-dsa-44"),
+                             ("value", base64.b64encode(bytes(64)).decode()),
+                             ("value", "A" * 4412), ("value", "A" * 4411 + "\n")):
+            with self.subTest(field=field, size=len(value)):
+                parsed = json.loads(signatures)
+                parsed[0][field] = value
+                with self.assertRaises(ValueError):
+                    verify_signature_set(manifest, json.dumps(parsed).encode(), roots, sources, revocations, now=when)
+        for field, value in (("algorithm", "ed25519"), ("public_key", roots["roots"][1]["public_key"]),
+                             ("public_key", base64.b64encode(bytes(32)).decode()),
+                             ("public_key", "A" * 2602 + "B=")):
+            changed = copy.deepcopy(roots)
+            changed["roots"][0][field] = value
+            with self.assertRaises(ValueError):
+                verify_signature_set(manifest, signatures, changed, sources, revocations, now=when)
+        with self.assertRaisesRegex(ValueError, "threshold"):
+            verify_signature_set(manifest, signatures, roots["roots"][:2], sources, revocations, now=when)
 
 
 if __name__ == "__main__":

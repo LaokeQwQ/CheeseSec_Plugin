@@ -9,12 +9,15 @@ import io
 import json
 from pathlib import Path
 import re
-import subprocess
+import os
+import stat
 import zipfile
-import tempfile
 from datetime import datetime, timezone
 
-from signature_verifier import _go_manifest_object, _signature_signing_bytes, _strict_load_bytes, verify_signature_set
+from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
+from cryptography.hazmat.primitives.serialization import load_pem_private_key
+
+from signature_verifier import ALGORITHM, _go_manifest_object, _signature_signing_bytes, _strict_load_bytes, verify_signature_set
 from validate_commercial_contracts import _schema_validate, validate_release_record
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -69,6 +72,34 @@ def add_object(output, objects, bucket, key, data, content_type):
     objects.append({"bucket": bucket, "key": key, "file": relative, "size": len(data), "sha256": digests(data)["sha256"], "content_type": content_type})
 
 
+def load_signing_key(path: Path) -> MLDSA65PrivateKey:
+    # Signing requires an owner-only private file on a POSIX host. Validation
+    # remains cross-platform. Never fall back to a raw seed or another scheme.
+    if os.name != "posix" or path.is_symlink() or path.resolve().is_relative_to(ROOT):
+        raise ValueError("private signing keys require a mode 0600 file outside the repository on POSIX")
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as source:
+        meta = os.fstat(source.fileno())
+        if not stat.S_ISREG(meta.st_mode) or stat.S_IMODE(meta.st_mode) != 0o600 or meta.st_uid != os.geteuid() or meta.st_nlink != 1:
+            raise ValueError("private signing keys must be owner-only mode 0600 regular files")
+        if not 0 < meta.st_size <= 32768:
+            raise ValueError("invalid private signing key size")
+        data = source.read(32769)
+        # Check framing only. The library below handles the key type and ASN.1.
+        lines = data.strip().splitlines()
+        if (len(data) != meta.st_size or len(lines) < 3 or not lines[0].startswith(b"-----BEGIN ")
+                or not lines[-1].startswith(b"-----END ") or not lines[-1].endswith(b"-----")
+                or any(b"-----" in line for line in lines[1:-1])):
+            raise ValueError("expected a single PKCS#8 PEM signing key")
+        try:
+            key = load_pem_private_key(data, password=None)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("invalid PKCS#8 signing key") from exc
+    if not isinstance(key, MLDSA65PrivateKey):
+        raise ValueError("ML-DSA-65 signing key required")
+    return key
+
+
 def build(args):
     output = Path(args.output)
     if output.exists():
@@ -107,23 +138,15 @@ def build(args):
     schema(manifest, "crp-v1", "manifest")
     signed_at = args.signed_at or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     signatures = []
-    with tempfile.TemporaryDirectory(prefix="cheesesec-release-sign-") as raw:
-        message = Path(raw) / "signing-envelope"
-        signature_path = Path(raw) / "signature"
-        for spec in args.key:
-            key_id, separator, key_path = spec.partition("=")
-            if not separator or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}", key_id):
-                raise ValueError("key must be KEY_ID=PEM_PATH")
-            key = Path(key_path)
-            if key.is_symlink() or not key.is_file() or key.stat().st_mode & 0o077 or key.resolve().is_relative_to(ROOT):
-                raise ValueError("private signing keys must be mode 0600 outside repository")
-            sig = {"key_id": key_id, "algorithm": "ed25519", "signed_at": signed_at}
-            message.write_bytes(_signature_signing_bytes(manifest, sig))
-            result = subprocess.run(["openssl", "pkeyutl", "-sign", "-rawin", "-inkey", str(key), "-in", str(message), "-out", str(signature_path)], capture_output=True)
-            if result.returncode:
-                raise ValueError("Ed25519 signing failed")
-            sig["value"] = base64.b64encode(signature_path.read_bytes()).decode()
-            signatures.append(sig)
+    for spec in args.key:
+        key_id, separator, key_path = spec.partition("=")
+        if not separator or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}", key_id):
+            raise ValueError("key must be KEY_ID=PEM_PATH")
+        private_key = load_signing_key(Path(key_path))
+        sig = {"key_id": key_id, "algorithm": ALGORITHM, "signed_at": signed_at}
+        signature = private_key.sign(_signature_signing_bytes(manifest, sig))
+        sig["value"] = base64.b64encode(signature).decode("ascii")
+        signatures.append(sig)
     manifest_bytes, signature_bytes = canonical(manifest), canonical(signatures)
     expected_descriptor = {"plugin_id": args.plugin_id, "version": args.version, "namespace": args.namespace, "source": args.source, "source_root": args.source_root}
     if any(descriptor.get(key) != value for key, value in expected_descriptor.items()):

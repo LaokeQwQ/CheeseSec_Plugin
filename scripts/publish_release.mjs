@@ -41,7 +41,7 @@ export async function validateBundle(bundlePath, python = 'python3') {
   const initial = await lstat(bundlePath);
   check(initial.isDirectory() && !initial.isSymbolicLink(), 'bundle must be a real directory');
   const root = await realpath(bundlePath);
-  // Invoke the same offline schema/archive/Ed25519 gate for dry-run and apply.
+  // Invoke the same offline schema/archive/ML-DSA-65 gate for dry-run and apply.
   const verifier = join(dirname(fileURLToPath(import.meta.url)), 'build_signed_release.py');
   const verified = await runFile(python, [verifier, 'validate', '--bundle', root], {maxBuffer:1024*1024});
   const report = JSON.parse(verified.stdout);

@@ -14,8 +14,9 @@
 - 扩展失败、超时、额度耗尽或版本过期时只能保持 last-known-good，并记录审计。
 - 输出由 CheeseWAF 宿主在核心校验完成后统一签章；插件不持有宿主私钥。`integrity` 使用
   `cheesewaf-extension-output-attestation-v1` 域分离，签名输入按
-  `domain + "\\n" + payload_sha256 + "\\n" + key_id + "\\n" + signed_at` 组成。
-  验收失败时丢弃输出并记录审计。
+  `domain + "\n" + payload_sha256 + "\n" + key_id + "\n" + signed_at` 组成。
+  各字段用单个 LF 分隔，末尾不加 LF。载荷不含 integrity，摘要为小写 SHA-256 十六进制，时间为 UTC 整秒。
+  签名使用纯 ML-DSA-65，空上下文，不再额外预哈希。验收失败时丢弃输出并记录审计。
 - 消息 schema 固定在 `risk-hint/v1`、`waf-security-event/v1`、
   `analysis-record/v1` 和 `audit-parquet/v1`；示例 fixture 仅用于门禁，不能当作
   线上传输或签名密钥。
@@ -33,7 +34,7 @@
 只有显式启用 Jev Lite 才会执行本地版本；它不是完整版的离线回退。两种部署共用
 `risk-hint/v1` 输出，hint 必须携带策略代次、TTL 和证据引用，过期或跨代 hint 由核心拒绝。
 
-`risk-hint/v1` 的宿主签章算法固定为 Ed25519；hint 只提供建议处置，不能直接触发 ACL、
+`risk-hint/v1` 的宿主签章算法固定为 ML-DSA-65；hint 只提供建议处置，不能直接触发 ACL、
 挑战或封禁。示例中的签名值是格式占位，不是有效签名。运行时必须先完成插件身份、
 schema、租户/站点范围、策略代次和 TTL 校验，再由控制面使用宿主密钥签章；消费方必须
 验签并把 `key_id` 绑定到控制面信任存储和有效期/撤销状态。schema 门禁只验证字段和

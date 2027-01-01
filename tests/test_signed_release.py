@@ -4,17 +4,28 @@ import copy
 from datetime import datetime, timedelta, timezone
 import importlib.util
 import json
+import io
+import zipfile
 from pathlib import Path
-import subprocess
+import os
 import sys
 import tempfile
 import unittest
 
+from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA44PrivateKey, MLDSA65PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from build_signed_release import build, canonical, digests, validate
+from build_signed_release import archive, build, canonical, digests, load_signing_key, validate
 
 
+def write_test_key(path, key):
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as file:
+        file.write(key.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()))
+
+
+@unittest.skipUnless(os.name == "posix", "release signing requires POSIX private key permissions")
 class SignedReleaseTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -27,10 +38,10 @@ class SignedReleaseTests(unittest.TestCase):
         for index in range(3):
             key_id = f"release-test-{index}"
             path = cls.directory / (key_id + ".pem")
-            subprocess.run(["openssl", "genpkey", "-algorithm", "Ed25519", "-out", str(path)], check=True, capture_output=True)
-            path.chmod(0o600)
-            public = subprocess.check_output(["openssl", "pkey", "-in", str(path), "-pubout", "-outform", "DER"])[-32:]
-            roots.append({"key_id": key_id, "algorithm": "ed25519", "public_key": base64.b64encode(public).decode(), "trust_level": "official", "source_root": "test-formal-root", "status": "active", "valid_from": stamp(cls.now - timedelta(days=1)), "valid_until": stamp(cls.now + timedelta(days=365))})
+            private = MLDSA65PrivateKey.generate()
+            write_test_key(path, private)
+            public = private.public_key().public_bytes_raw()
+            roots.append({"key_id": key_id, "algorithm": "ml-dsa-65", "public_key": base64.b64encode(public).decode(), "trust_level": "official", "source_root": "test-formal-root", "status": "active", "valid_from": stamp(cls.now - timedelta(days=1)), "valid_until": stamp(cls.now + timedelta(days=365))})
             cls.keys.append(f"{key_id}={path}")
         documents = {
             "trust-roots": {"api_version": "store.cheesesec.com/v1", "roots": roots},
@@ -58,8 +69,31 @@ class SignedReleaseTests(unittest.TestCase):
     def test_real_signatures_and_reproducible_archive(self):
         first = build(self.args("valid-first"))
         second = build(self.args("valid-second"))
-        self.assertEqual(first["crp"], second["crp"])
-        self.assertTrue(validate(self.directory / "valid-first")["verified"])
+        # Fresh signatures are randomized. Repacking the same signed inputs
+        # must still yield byte-for-byte identical immutable release bytes.
+        self.assertEqual(first["release_id"], second["release_id"])
+        manifests = []
+        for name, record in (("valid-first", first), ("valid-second", second)):
+            path = self.directory / name
+            self.assertTrue(validate(path)["verified"])
+            relative = record["crp"]["resource_url"].removeprefix("https://res.cheesesec.com/")
+            packed = (path / "resources" / "resources" / relative).read_bytes()
+            with zipfile.ZipFile(io.BytesIO(packed)) as bundle:
+                manifests.append(bundle.read("manifest.json"))
+                self.assertEqual(packed, archive(bundle.read("manifest.json"),
+                                                 bundle.read("signatures/manifest.json"),
+                                                 "hello-test", bundle.read("artifact/hello-test")))
+
+        self.assertEqual(manifests[0], manifests[1])
+
+    def test_other_parameter_set_cannot_sign(self):
+        path = self.directory / "wrong-profile.pem"
+        write_test_key(path, MLDSA44PrivateKey.generate())
+        args = self.args("wrong-profile")
+        args.key = [f"release-test-0={path}", self.keys[1]]
+        with self.assertRaisesRegex(ValueError, "ML-DSA-65"):
+            build(args)
+        self.assertFalse(Path(args.output).exists())
 
     def test_threshold_failure_creates_no_output(self):
         args = self.args("threshold")
@@ -84,6 +118,16 @@ class SignedReleaseTests(unittest.TestCase):
         archive.write_bytes(archive.read_bytes() + b"tamper")
         with self.assertRaisesRegex(ValueError, "digest"):
             validate(args.output)
+
+    def test_refuse_ambiguous_or_raw_signing_material(self):
+        pem = (self.directory / "release-test-0.pem").read_bytes()
+        for case, data in [("raw", bytes(32)), ("multiple", pem + pem), ("extra", pem + b"extra")]:
+            with self.subTest(case=case):
+                path = self.directory / (case + ".pem")
+                with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as file:
+                    file.write(data)
+                with self.assertRaisesRegex(ValueError, "PKCS#8"):
+                    load_signing_key(path)
 
     def test_unsafe_private_key_mode_rejected(self):
         args = self.args("insecure-key")
@@ -110,7 +154,7 @@ class SignedReleaseTests(unittest.TestCase):
         policy = json.loads((self.directory / "trust-roots.json").read_bytes())
         policy["roots"] = policy["roots"][:2]
         self.change_object(args.output, "policy/trust-roots.json", policy)
-        with self.assertRaisesRegex(ValueError, "three active"):
+        with self.assertRaisesRegex(ValueError, "threshold needs 3 distinct registered keys|three active"):
             validate(args.output)
 
     def test_review_must_bind_the_actual_artifact(self):

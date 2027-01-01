@@ -1,6 +1,9 @@
 # Version-pinned only for local repository checks. These packages are not
 # runtime dependencies and are never included in a CRP artifact. The Linux CI
 # runner additionally uses requirements-ci-linux.txt with wheel hashes.
+cffi==2.1.1
+cryptography==51.0.1
+pycparser==3.13
 attrs==26.1.0
 jsonschema==4.26.0
 jsonschema-specifications==2025.9.1
