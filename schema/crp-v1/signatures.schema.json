@@ -4,13 +4,15 @@
   "title": "CheeseWAF CRP v1 signature set",
   "description": "Strict JSON array used by signatures/manifest.json.",
   "type": "array",
+  "minItems": 1,
   "items": {
     "type": "object",
     "additionalProperties": false,
     "required": [
       "key_id",
       "algorithm",
-      "value"
+      "value",
+      "signed_at"
     ],
     "properties": {
       "key_id": {
@@ -20,12 +22,13 @@
         "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
       },
       "algorithm": {
-        "const": "ed25519"
+        "const": "ml-dsa-65"
       },
       "value": {
         "type": "string",
-        "minLength": 1,
-        "pattern": "^[A-Za-z0-9+/]+={0,2}$"
+        "minLength": 4412,
+        "maxLength": 4412,
+        "pattern": "^[A-Za-z0-9+/]{4412}$"
       },
       "signed_at": {
         "type": "string",

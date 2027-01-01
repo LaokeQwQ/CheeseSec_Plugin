@@ -19,7 +19,7 @@ the package goes through `Import`; `release_sequence` must not move backwards.
 The publication schema and signature schema are maintained in
 [`schema/crp-v1/`](schema/crp-v1/); schema validation does not replace
 cryptographic signature or source-root admission. The offline validator also
-verifies Ed25519 signatures against local trust roots and validity windows.
+verifies ML-DSA-65 signatures against local trust roots and validity windows.
 CRP v1 signature entries remain limited to `key_id`, `algorithm`, `value`, and
 `signed_at`. A verifiable signature must include the timestamp, which is covered
 by CheeseWAF's domain-separated signature envelope; source-root, trust-level,
@@ -28,8 +28,31 @@ Store release record, not as extra signature-object fields.
 
 The minimal, parseable and cryptographically verifiable layout example is maintained in
 [`CheeseSec_Plugin_Docs/examples/crp-v1/`](https://github.com/LaokeQwQ/CheeseSec_Plugin_Docs/tree/main/examples/crp-v1).
-It contains two official Ed25519 signatures but remains contract-only and
+It contains two official ML-DSA-65 signatures but remains contract-only and
 cannot be installed without runtime admission and CWEDP gates.
+
+## ML-DSA-65 migration / 签名迁移
+
+Use Python 3.12 and the pinned `cryptography` dependency from this repository's
+requirements. The verifier and the publisher use pure ML-DSA-65, empty context.
+The signed bytes are `cheesewaf-crp-signature-v1`, one LF and compact UTF-8 JSON
+in the order `manifest`, `key_id`, `algorithm`, `signed_at`. Use the shared
+serializer for manifest field order, escaping and UTC timestamps. The wire name
+is `ml-dsa-65`. Encode raw public keys (1,952 bytes) and signatures (3,309 bytes)
+as unwrapped standard Base64 (2,604 and 4,412 characters).
+
+Provision fresh signing keys with new IDs. Verify the public keys out of band
+before replacing local roots. Re-sign with an increased release sequence, keep
+old publications immutable, and re-check offline before promotion. Signatures
+are randomized: store the signed bytes to reproduce a specific archive. Never
+use the example keys in production or mix legacy signatures into a quorum.
+Record approvals, key IDs and digests for audit. Prepare a newly signed rollback
+release in advance; do not lower the threshold or replay old packages.
+
+升级前先分发并独立核对新公钥，使用新密钥 ID 和递增的发布序号重新签包。每条签名只含
+`key_id`、`algorithm`、`value`、`signed_at`。公钥和签名都标注 `ml-dsa-65`，
+旧签名不能混用，示例根不能用于生产。先离线验签，再由管理员确认并记录密钥 ID、签名集摘要
+和审批结果。回退也要准备新签名的发布包，不覆盖旧附件、不降低阈值。
 
 ## Publication endpoints
 

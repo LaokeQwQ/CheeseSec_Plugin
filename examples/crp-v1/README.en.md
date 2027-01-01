@@ -2,7 +2,7 @@
 
 This directory exercises the publication schema, digest, and signature gates; it
 is not an installable plugin. The signature set contains two verifiable official
-Ed25519 signatures; private keys are never stored. The archive may contain exactly
+ML-DSA-65 signatures; private keys are never stored. The archive may contain exactly
 these files:
 
 ```text
